@@ -1,0 +1,134 @@
+<?php
+/**
+ * Hello Elementor Child functions.
+ *
+ * Enqueues parent Hello Elementor + project-specific global CSS
+ * (aslogistics.css + elementor-overrides.css) + injects the shared
+ * <svg> icon sprite on every page so <use href="#i-…"> resolves globally.
+ *
+ * @package HelloElementorChild
+ */
+
+if ( ! defined( 'ABSPATH' ) ) exit;
+
+/**
+ * Enqueue the child stylesheet stack.
+ * Order (priority 20 = after Hello parent, then 9999 = after Elementor Kit CSS).
+ */
+function hello_elementor_child_enqueue_scripts() {
+	$child_uri = get_stylesheet_directory_uri();
+	$child_dir = get_stylesheet_directory();
+
+	// 1. Minimal child style.css (theme-header only, no visual rules).
+	wp_enqueue_style(
+		'hello-elementor-child-style',
+		$child_uri . '/style.css',
+		[ 'hello-elementor-theme-style' ],
+		wp_get_theme()->get( 'Version' )
+	);
+
+	// 2. Project-specific site styles (exported from the static Claude build).
+	if ( file_exists( $child_dir . '/aslogistics.css' ) ) {
+		wp_enqueue_style(
+			'aslogistics-site',
+			$child_uri . '/aslogistics.css',
+			[ 'hello-elementor-child-style' ],
+			(string) filemtime( $child_dir . '/aslogistics.css' )
+		);
+	}
+
+	// 3. Service-page form step navigation (seaNext/cstNext/...).
+	if ( file_exists( $child_dir . '/services-forms.js' ) ) {
+		wp_enqueue_script(
+			'aslogistics-services-forms',
+			$child_uri . '/services-forms.js',
+			[],
+			(string) filemtime( $child_dir . '/services-forms.js' ),
+			true
+		);
+	}
+}
+add_action( 'wp_enqueue_scripts', 'hello_elementor_child_enqueue_scripts', 20 );
+
+/**
+ * Elementor compatibility overrides — must land AFTER Elementor Kit CSS
+ * (post-5.css) which registers at priority ~1000. Priority 9999 on this
+ * hook ensures our overrides win the cascade.
+ */
+function hello_elementor_child_enqueue_overrides() {
+	$child_uri = get_stylesheet_directory_uri();
+	$child_dir = get_stylesheet_directory();
+	if ( file_exists( $child_dir . '/elementor-overrides.css' ) ) {
+		wp_enqueue_style(
+			'aslogistics-elementor-overrides',
+			$child_uri . '/elementor-overrides.css',
+			[ 'aslogistics-site' ],
+			(string) filemtime( $child_dir . '/elementor-overrides.css' )
+		);
+	}
+}
+add_action( 'wp_enqueue_scripts', 'hello_elementor_child_enqueue_overrides', 9999 );
+
+/**
+ * Inject the shared SVG icon sprite on <body> open so <use href="#i-…">
+ * references resolve from any Elementor section.
+ */
+function hello_elementor_child_inject_sprite() {
+	$sprite = get_stylesheet_directory() . '/icons.svg';
+	if ( file_exists( $sprite ) ) {
+		echo '<div style="display:none" data-chte-sprite>' . file_get_contents( $sprite ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	}
+}
+add_action( 'wp_body_open', 'hello_elementor_child_inject_sprite' );
+
+/**
+ * Floating "scroll to top" button — appears after the user scrolls down,
+ * returns the page to top on click. Minimal vanilla JS, no jQuery.
+ */
+add_action( 'wp_footer', function () {
+	?>
+	<button id="scroll-top" aria-label="Нагору">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+	</button>
+	<script>
+	(function(){
+		var btn = document.getElementById('scroll-top');
+		if (!btn) return;
+		function toggle(){
+			btn.classList.toggle('visible', window.scrollY > 300);
+		}
+		window.addEventListener('scroll', toggle, { passive: true });
+		toggle();
+		btn.addEventListener('click', function(){
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+		});
+	})();
+	</script>
+	<?php
+}, 50 );
+
+
+/**
+ * Global smooth-scroll for #anchor links with offset for the fixed header.
+ */
+add_action( 'wp_footer', function () {
+	?>
+	<script>
+	(function(){
+		document.addEventListener('click', function(e){
+			var a = e.target.closest('a[href^="#"]');
+			if (!a) return;
+			var hash = a.getAttribute('href');
+			if (!hash || hash.length < 2 || hash === '#') return;
+			var target = document.querySelector(hash);
+			if (!target) return;
+			e.preventDefault();
+			var offset = 90;
+			var y = target.getBoundingClientRect().top + window.pageYOffset - offset;
+			window.scrollTo({ top: y, behavior: 'smooth' });
+			history.replaceState(null, '', hash);
+		});
+	})();
+	</script>
+	<?php
+}, 55 );
